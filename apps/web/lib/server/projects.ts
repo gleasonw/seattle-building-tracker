@@ -150,6 +150,7 @@ export interface ProjectPermit {
 }
 
 export interface ProjectDetail extends Omit<ProjectRow, "units" | "added" | "removed" | "permits" | "firstMilestone" | "lastMilestone"> {
+  sitePrepOnly: boolean;
   description: string | null;
   link: string | null;
   housingTypeSource: "city" | "inferred" | null;
@@ -171,7 +172,7 @@ export async function getProject(permitNum: string, today: string): Promise<Proj
         FROM permits p WHERE p.permit_num = ${permitNum}
     )
     SELECT bp.project_key AS "projectKey", ${projectInfoColumns(today)},
-           m.description, m.link, m.housing_type_source AS "housingTypeSource",
+           m.description, m.link, m.housing_type_source AS "housingTypeSource", m.site_prep_only AS "sitePrepOnly",
            to_char(m.applied_date, 'YYYY-MM-DD') AS "appliedDate",
            to_char(m.issued_date, 'YYYY-MM-DD') AS "issuedDate",
            to_char(m.completed_date, 'YYYY-MM-DD') AS "completedDate",

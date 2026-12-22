@@ -1,5 +1,11 @@
+import type { DesignProposal } from "@sbt/data/reference/design-proposals";
 import type { Movement } from "@/lib/server/movement";
-import type { MovementPeriod } from "@/lib/rules";
+import type { Stage } from "@/lib/filters";
+import { MOVEMENT_PERIOD_LABELS } from "@/lib/rules";
+
+export const ZONE_PERIOD_LABELS = { ...MOVEMENT_PERIOD_LABELS, "5y": "5 years" };
+export type ZonePeriod = keyof typeof ZONE_PERIOD_LABELS;
+export const DEFAULT_ZONE_PERIOD = "5y";
 
 export type Point = [lat: number, lng: number];
 export const MAX_CORNERS = 64;
@@ -11,16 +17,38 @@ export type ZoneMove = Pick<
 > & {
   lat: number;
   lng: number;
+  design?: DesignProposal;
+  /** A separate permit for shoring or excavation. Its units never count as housing. */
+  sitePrep?: { description: string | null; stage: Stage };
 };
 
 export function moveKey(m: Pick<ZoneMove, "projectKey" | "kind" | "date" | "dating">) {
   return [m.projectKey, m.kind, m.date, m.dating].join(":");
 }
 
-/** Snapshot the whole year. Filtering and pagination must not change which milestones are new. */
-export function newMilestones(moves: ZoneMove[], previous?: string[]): Set<string> {
+/** Older saved zones only tracked one year of housing. Don't flag the expanded history as new. */
+export function newMilestones(moves: ZoneMove[], previous?: string[], legacyFrom?: string): Set<string> {
+  if (!previous) return new Set();
   const seen = new Set(previous);
-  return new Set(previous ? moves.map(moveKey).filter((key) => !seen.has(key)) : []);
+  const comparable = legacyFrom ? moves.filter((m) => !m.sitePrep && m.date >= legacyFrom) : moves;
+  return new Set(comparable.map(moveKey).filter((key) => !seen.has(key)));
+}
+
+/** Choose one milestone per project, then share a popup when permits occupy the same point. */
+export function zonePins(moves: ZoneMove[], fresh: Set<string>) {
+  const projects = new Map<string, ZoneMove>();
+  for (const move of moves) {
+    const old = projects.get(move.projectKey);
+    if (!old || (fresh.has(moveKey(move)) && !fresh.has(moveKey(old)))) projects.set(move.projectKey, move);
+  }
+  const pins = new Map<string, ZoneMove[]>();
+  for (const move of projects.values()) {
+    const key = `${move.lat},${move.lng}`;
+    const pin = pins.get(key);
+    if (pin) pin.push(move);
+    else pins.set(key, [move]);
+  }
+  return pins;
 }
 
 // An open ring in Leaflet order. Use the same ~1 m precision for drawing, storage and queries.
@@ -72,9 +100,9 @@ export function boundaryError(points: Point[]): string | null {
   return null;
 }
 
-export function zoneHref(area: string, name: string, period: MovementPeriod = "6m") {
+export function zoneHref(area: string, name: string, period: ZonePeriod = DEFAULT_ZONE_PERIOD) {
   const params = new URLSearchParams({ area });
   if (name) params.set("name", name);
-  if (period !== "6m") params.set("moves", period);
+  if (period !== DEFAULT_ZONE_PERIOD) params.set("moves", period);
   return `/zones?${params}`;
 }

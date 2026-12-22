@@ -221,12 +221,19 @@ The pages are built from these:
 **P7. Zones**
 - Draw a boundary on the map and see the most recent housing milestones inside it. A
   project's main permit location determines whether it belongs, including on the boundary.
-- Show the last 30 days, 6 months (default) or year, newest first. Each milestone links to
-  its project and Street View. Show one pin per project.
+- Also show applications and issuances for excavation or shoring permits at their own
+  locations, even without a linked housing project. Show what the permit covers and where
+  it stands. These permits add no homes and cannot confirm when work began.
+- Show the last 30 days, 6 months, year or 5 years (default), newest first. Each milestone
+  links to its project and Street View. Projects and site prep permits at the same point
+  share a pin, with links to each record.
+- Preview a proposed building on the map or from the activity list when Shaping Seattle
+  links a rendering to the permit. Open the design packet when available. Designs may
+  differ from the finished building.
 - Name and save multiple zones in this browser. Each can be opened, edited or removed.
   Share a link to the name, boundary and time range without sharing visit history.
 - On each return, mark milestones added since the previous visit, including late reports.
-  The New filter shows these across the last year. The first visit and a boundary change
+  The New filter shows these across the last five years. The first visit and a boundary change
   establish a baseline. Switching time ranges preserves the markers.
 
 **P5. About the data**

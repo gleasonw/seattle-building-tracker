@@ -90,7 +90,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
           <p className="text-foreground/80 text-[17px]">
             {[
               p.unitsAdded > 0 ? unitsNoun(p.unitsAdded, p.housingType) : null,
-              housingTypeLabel(p.housingType),
+              p.sitePrepOnly ? "Site prep · Excavation or shoring" : housingTypeLabel(p.housingType),
               p.hoodName,
               p.centerName,
             ]
@@ -329,6 +329,13 @@ const MOVE_LABELS = { applied: "Applied", issued: "Issued", completed: "Complete
 
 /** The project's most recent movement (SPEC P4 "Where it stands"). */
 async function lastMovement(p: ProjectDetail, today: string) {
+  // Standalone site prep has its own dates and no housing movements.
+  if (p.sitePrepOnly) {
+    if (p.stage === "completed" && p.completedDate) return { kind: "completed", date: p.completedDate } as const;
+    if (p.stage === "expired" && p.expiresDate && p.expiresDate <= today) return { kind: "expired", date: p.expiresDate } as const;
+    if (p.issuedDate) return { kind: "issued", date: p.issuedDate } as const;
+    return p.appliedDate ? { kind: "applied", date: p.appliedDate } as const : null;
+  }
   const [latest] = await getMovement({}, today, { days: 365 * 80, projectKey: p.projectKey, limit: 1 });
   return latest ?? null;
 }

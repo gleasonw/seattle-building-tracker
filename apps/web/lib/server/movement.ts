@@ -35,6 +35,13 @@ export interface Movement {
   demolitionUnitsRemoved: number;
 }
 
+/** Match the permit aliased m, including points on the boundary. */
+export function zoneCovers(boundary: Point[]) {
+  const ring = [...boundary, boundary[0]!].map(([lat, lng]) => [lng, lat]);
+  const polygon = JSON.stringify({ type: "Polygon", coordinates: [ring] });
+  return sql`ST_Covers(ST_SetSRID(ST_GeomFromGeoJSON(${polygon}::text), 4326), m.geom)`;
+}
+
 /**
  * Dated changes in projects' progress (SPEC §2 "Movement"), newest first. Milestones carry the
  * City's dates. Expiry is dated by the permit's own expiration date, read from its current
@@ -46,16 +53,16 @@ export interface Movement {
 export async function getMovement(
   where: Where,
   today: string,
-  opts: { days: number; minProjectUnits?: number; limit?: number; projectKey?: string; boundary?: Point[] },
+  opts: ({ days: number } | { from: string }) & {
+    minProjectUnits?: number;
+    limit?: number;
+    projectKey?: string;
+    boundary?: Point[];
+  },
 ): Promise<Movement[]> {
-  const from = shiftDays(today, -opts.days);
+  const from = "from" in opts ? opts.from : shiftDays(today, -opts.days);
   const place = placeConditions(where, "m");
-  if (opts.boundary) {
-    // Match place reports by locating the whole project at its main permit. Include the edge.
-    const ring = [...opts.boundary, opts.boundary[0]!].map(([lat, lng]) => [lng, lat]);
-    const polygon = JSON.stringify({ type: "Polygon", coordinates: [ring] });
-    place.push(sql`ST_Covers(ST_SetSRID(ST_GeomFromGeoJSON(${polygon}::text), 4326), m.geom)`);
-  }
+  if (opts.boundary) place.push(zoneCovers(opts.boundary));
   const stage = stageSql("p", today);
   const mainStage = stageSql("m", today);
   const oldDeathDate = DATE_OLD_DEATHS_BY_LAST_MILESTONE ? sql`greatest(hp.applied_date, hp.issued_date)` : sql`NULL::date`;

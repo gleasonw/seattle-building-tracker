@@ -1,15 +1,18 @@
 "use client";
 
+// @refresh reset
+// Leaflet removes its panes on cleanup. Recreate the map on Fast Refresh, too.
 import "leaflet/dist/leaflet.css";
 import { DomEvent, divIcon, type Marker as LeafletMarker } from "leaflet";
-import { useEffect } from "react";
-import { CircleMarker, MapContainer, Marker, Polygon, Polyline, Popup, TileLayer, useMapEvents } from "react-leaflet";
+import { useEffect, useState } from "react";
+import { CircleMarker, MapContainer, Marker, Polygon, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
 import { Scan, SquareDashed } from "lucide-react";
+import { DesignPreview, Rendering } from "@/components/design-preview";
 import { Button } from "@/components/ui/button";
 import { projectHref } from "@/lib/filters";
-import { formatDate, unitsNoun } from "@/lib/format";
+import { formatDate, STAGE_LABELS, unitsNoun } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { MAX_CORNERS, moveKey, point, type Point, type ZoneMove } from "@/lib/zones";
+import { MAX_CORNERS, moveKey, point, zonePins, type Point, type ZoneMove } from "@/lib/zones";
 import { SEATTLE_BOUNDS } from "./place-map";
 
 export type Neighborhood = { name: string; lat: number; lng: number };
@@ -49,17 +52,14 @@ function Layers({ boundary, points, drawing, neighborhoods, onChange, onFinish, 
     return () => observer.disconnect();
   }, [boundary, drawing, map]);
 
-  // One pin per project. Prefer a new milestone when a project has multiple entries.
-  const pins = new Map<string, ZoneMove>();
-  for (const move of moves) {
-    const old = pins.get(move.projectKey);
-    if (!old || (fresh.has(moveKey(move)) && !fresh.has(moveKey(old)))) pins.set(move.projectKey, move);
-  }
-
   const stroke = { color: "var(--primary)", weight: 3, fillOpacity: 0.08, dashArray: drawing ? "7 5" : undefined };
   return (
     <>
-      <div className="absolute top-3 right-3 z-[1000] flex max-w-[calc(100%-4.5rem)] flex-wrap justify-end gap-2" ref={mapControl}>
+      <div
+        data-zone-controls
+        className="absolute top-3 right-3 z-[1000] flex max-w-[calc(100%-4.5rem)] flex-wrap justify-end gap-2"
+        ref={mapControl}
+      >
         {drawing && !points.length && (
           <select
             aria-label="Zoom to a neighborhood"
@@ -122,35 +122,96 @@ function Layers({ boundary, points, drawing, neighborhoods, onChange, onFinish, 
           />
         ))}
       {!drawing &&
-        Array.from(pins.values(), (m) => (
-          <ProjectPin key={m.projectKey} m={m} active={m.projectKey === highlight} isNew={fresh.has(moveKey(m))} />
+        Array.from(zonePins(moves, fresh), ([key, entries]) => (
+          <ProjectPin key={key} entries={entries} active={entries.find((m) => m.projectKey === highlight)} fresh={fresh} />
         ))}
     </>
   );
 }
 
-function ProjectPin({ m, active, isNew }: { m: ZoneMove; active: boolean; isNew: boolean }) {
+function DesignTooltip({ move }: { move: ZoneMove }) {
+  const map = useMap();
+  const { x, y } = map.latLngToContainerPoint([move.lat, move.lng]);
+  const { x: width, y: height } = map.getSize();
+  if (x < 0 || y < 0 || x > width || y > height || !move.design?.image) return null;
+  const address = move.address ?? move.mainPermit;
+  // Leaflet picks the side. Keep the preview within the top and bottom edges, too.
+  const offsetY = Math.max(84 - y, Math.min(0, height - 84 - y));
+  return (
+    <Tooltip permanent opacity={1} offset={[10, offsetY]} className="pointer-events-none rounded-lg! shadow-md!">
+      <div className="w-44 max-w-[calc(50cqw-2rem)]">
+        <Rendering id={move.design.image} address={address} compact />
+        <div className="mt-1 truncate font-semibold">{address}</div>
+        <div className="text-muted-foreground truncate text-xs">Proposed design · SDCI</div>
+      </div>
+    </Tooltip>
+  );
+}
+
+function ProjectPin({ entries, active, fresh }: { entries: ZoneMove[]; active?: ZoneMove; fresh: Set<string> }) {
+  const { lat, lng } = entries[0]!;
+  const [hover, setHover] = useState(false);
+  const [open, setOpen] = useState(false);
+  const illustrated = entries.find((m) => m.design?.image);
+  const preview = hover ? illustrated : active;
+  const isNew = entries.some((m) => fresh.has(moveKey(m)));
+  const hasPrep = entries.some((m) => m.sitePrep);
+  const color = isNew ? "var(--stage-review)" : hasPrep ? "var(--stage-stalled)" : "var(--primary)";
   return (
     <CircleMarker
-      center={[m.lat, m.lng]}
-      radius={active ? 11 : isNew ? 8 : 6}
+      center={[lat, lng]}
+      radius={active ? 11 : illustrated || isNew ? 8 : 6}
+      eventHandlers={illustrated ? {
+        mouseover: () => setHover(true),
+        mouseout: () => setHover(false),
+        popupopen: () => {
+          setOpen(true);
+          setHover(false);
+        },
+        popupclose: () => setOpen(false),
+      } : undefined}
       pathOptions={{
-        color: active ? "var(--foreground)" : "#fff",
-        weight: 2,
+        color: active ? "var(--foreground)" : illustrated ? color : "#fff",
+        weight: illustrated ? 3 : 2,
         fillOpacity: 1,
-        fillColor: isNew ? "var(--stage-review)" : "var(--primary)",
+        fillColor: illustrated ? "#fff" : color,
       }}
     >
-      <Popup>
-        <a className="font-semibold" href={projectHref(m.mainPermit)}>
-          {m.address ?? m.mainPermit}
-        </a>
-        <div>{unitsNoun(m.projectUnits, m.housingType)}</div>
-        <div className="first-letter:uppercase">
-          {isNew && "New · "}
-          {m.kind === "expired" ? "Permit expired" : m.kind} · {formatDate(m.date)}
-          {m.dating === "noticed" && " (first noticed)"}
-        </div>
+      {!open && preview?.design?.image && <DesignTooltip key={preview.projectKey} move={preview} />}
+      <Popup
+        minWidth={illustrated ? 200 : 50}
+        autoPanPadding={[8, 8]}
+        className={cn(
+          "[&_.leaflet-popup-content]:max-h-[calc(100cqh-80px)]",
+          "[&_.leaflet-popup-content]:max-w-[calc(100cqw-68px)] [&_.leaflet-popup-content]:overflow-y-auto",
+        )}
+      >
+        {entries.map((m, index) => (
+          <div key={m.projectKey} className="not-first:mt-2 not-first:border-t not-first:pt-2">
+            <a className="font-semibold" href={projectHref(m.mainPermit)}>
+              {m.address ?? m.mainPermit}
+            </a>
+            {m.sitePrep ? (
+              <>
+                <div>Site prep · {STAGE_LABELS[m.sitePrep.stage]}</div>
+                <div>{m.sitePrep.description}</div>
+              </>
+            ) : (
+              <div>{unitsNoun(m.projectUnits, m.housingType)}</div>
+            )}
+            <div className="first-letter:uppercase">
+              {fresh.has(moveKey(m)) && "New · "}
+              {m.kind === "expired" ? "Permit expired" : m.kind} · {formatDate(m.date)}
+              {m.dating === "noticed" && " (first noticed)"}
+            </div>
+            {/* Put a shared design after both permit links so they stay visible on small maps. */}
+            {m.design && entries.findLastIndex((entry) =>
+              entry.design?.image === m.design?.image && entry.design?.packet === m.design?.packet
+            ) === index && (
+              <DesignPreview design={m.design} address={m.address ?? m.mainPermit} compact />
+            )}
+          </div>
+        ))}
       </Popup>
     </CircleMarker>
   );
@@ -168,7 +229,9 @@ export default function ZoneMap(props: MapProps) {
       maxZoom={19}
       minZoom={10}
       className={cn(
-        "isolate w-full lg:h-[min(64vh,680px)]",
+        "isolate w-full [container-type:size] lg:h-[min(64vh,680px)]",
+        // Leaflet puts controls above popups, where they can cover links and the close button.
+        "[&:has(.leaflet-popup)_.leaflet-control-zoom]:invisible [&:has(.leaflet-popup)_[data-zone-controls]]:invisible",
         props.drawing ? "h-[44svh] min-h-72 cursor-crosshair!" : "h-[33svh] min-h-60",
       )}
     >

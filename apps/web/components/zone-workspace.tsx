@@ -8,30 +8,33 @@ import { Bookmark, Check, Copy, MapPinned, Pencil, Plus, Trash2, Undo2 } from "l
 import ZoneMap, { type Neighborhood } from "@/components/map/zone-map";
 import { KindChip } from "@/components/project-list-items";
 import { StreetViewLink } from "@/components/street-view-link";
+import { DesignButton } from "@/components/design-preview";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { projectHref } from "@/lib/filters";
-import { formatDate, projectsCount, unitsNoun } from "@/lib/format";
-import { MOVEMENT_PERIOD_LABELS, type MovementPeriod } from "@/lib/rules";
+import { formatDate, projectsCount, STAGE_LABELS, unitsNoun } from "@/lib/format";
 import {
   boundaryError,
+  DEFAULT_ZONE_PERIOD,
   encodeBoundary,
   MAX_NAME,
   MAX_CORNERS,
   moveKey,
   newMilestones,
   parseBoundary,
+  ZONE_PERIOD_LABELS,
   zoneHref,
   type Point,
   type ZoneMove,
+  type ZonePeriod,
 } from "@/lib/zones";
 
-const PERIODS = Object.keys(MOVEMENT_PERIOD_LABELS) as MovementPeriod[];
+const PERIODS = Object.keys(ZONE_PERIOD_LABELS) as ZonePeriod[];
 const STORAGE_KEY = "sbt.zones.v1";
 const STORAGE_ERROR = "Couldn’t save on this device. Check browser storage or keep a copy of the link.";
-type SavedZone = { area: string; name: string; seen?: string[] };
+type SavedZone = { area: string; name: string; seen?: string[]; history?: "5y" };
 
 function readZones(): SavedZone[] {
   const data = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
@@ -51,14 +54,13 @@ type Props = {
   invalid: boolean;
   neighborhoods: Neighborhood[];
   moves: ZoneMove[];
-  from30d: string;
-  from6m: string;
+  from: Record<ZonePeriod, string>;
 };
 
-export default function ZoneWorkspace({ boundary, name, invalid, neighborhoods, moves, from30d, from6m }: Props) {
+export default function ZoneWorkspace({ boundary, name, invalid, neighborhoods, moves, from }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [period, setPeriod] = useQueryState("moves", parseAsStringLiteral(PERIODS).withDefault("6m"));
+  const [period, setPeriod] = useQueryState("moves", parseAsStringLiteral(PERIODS).withDefault(DEFAULT_ZONE_PERIOD));
   const area = encodeBoundary(boundary);
   const [zones, setZones] = useState(() => {
     try {
@@ -79,7 +81,7 @@ export default function ZoneWorkspace({ boundary, name, invalid, neighborhoods, 
   const shapeError = boundaryError(points);
 
   // Retain the previous visit in memory while committing this visit for the next opening.
-  const fresh = newMilestones(moves, current?.seen);
+  const fresh = newMilestones(moves, current?.seen, current?.history ? undefined : from["1y"]);
   useEffect(() => {
     if (!current) return;
     // Wait until the feed is visible before recording a visit.
@@ -89,6 +91,7 @@ export default function ZoneWorkspace({ boundary, name, invalid, neighborhoods, 
         const zone = latest.find((z) => z.area === area);
         if (zone) {
           zone.seen = moves.map(moveKey);
+          zone.history = "5y";
           writeZones(latest);
         }
       } catch {
@@ -116,7 +119,7 @@ export default function ZoneWorkspace({ boundary, name, invalid, neighborhoods, 
         setError("A saved zone already uses this name or boundary.");
         return;
       }
-      const next = [{ area: nextArea, name: nextName, seen: area === nextArea ? current?.seen : undefined }, ...others];
+      const next = [{ ...(area === nextArea ? current : undefined), area: nextArea, name: nextName }, ...others];
       writeZones(next);
       if (area === nextArea) {
         setZones(next);
@@ -159,9 +162,9 @@ export default function ZoneWorkspace({ boundary, name, invalid, neighborhoods, 
     else openZone(encodeBoundary(points), draftName.trim());
   }
 
-  const from = period === "30d" ? from30d : period === "6m" ? from6m : "";
-  const filtered = moves.filter((m) => (onlyNew ? fresh.has(moveKey(m)) : m.date >= from));
-  const count = new Set(filtered.map((m) => m.projectKey)).size;
+  const filtered = moves.filter((m) => (onlyNew ? fresh.has(moveKey(m)) : m.date >= from[period]));
+  const housing = new Set(filtered.filter((m) => !m.sitePrep).map((m) => m.projectKey)).size;
+  const prep = new Set(filtered.filter((m) => m.sitePrep).map((m) => m.projectKey)).size;
 
   return (
     <>
@@ -216,15 +219,26 @@ export default function ZoneWorkspace({ boundary, name, invalid, neighborhoods, 
             <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-xs">
               <span className="flex items-center gap-1.5">
                 <span className="bg-primary size-2.5 rounded-full" />
-                Project location
+                Housing project
               </span>
+              {filtered.some((m) => m.design?.image) && (
+                <span className="flex items-center gap-1.5">
+                  <span className="border-primary size-3 rounded-full border-2" />
+                  Design preview
+                </span>
+              )}
+              {prep > 0 && (
+                <span className="flex items-center gap-1.5">
+                  <span className="bg-stage-stalled size-2.5 rounded-full" />
+                  Excavation or shoring
+                </span>
+              )}
               {fresh.size > 0 && (
                 <span className="flex items-center gap-1.5">
                   <span className="bg-stage-review size-2.5 rounded-full" />
                   New activity
                 </span>
               )}
-              <span className="hidden sm:inline">Based on the main permit address</span>
             </div>
           )}
         </Card>
@@ -317,7 +331,10 @@ export default function ZoneWorkspace({ boundary, name, invalid, neighborhoods, 
                 )}
               </div>
               <div className="flex flex-col gap-2 border-t pt-3">
-                <h3 className="font-semibold">Housing activity</h3>
+                <h3 className="font-semibold">Permit activity</h3>
+                <p className="text-muted-foreground text-sm">
+                  Housing projects and site prep permits. Permit dates don’t tell us when work started on site.
+                </p>
                 {current?.seen && (
                   <p className="text-muted-foreground text-sm" role="status">
                     {fresh.size ? `${fresh.size} new since your last visit` : "No new milestones since your last visit."}
@@ -335,7 +352,7 @@ export default function ZoneWorkspace({ boundary, name, invalid, neighborhoods, 
                         void setPeriod(p);
                       }}
                     >
-                      {MOVEMENT_PERIOD_LABELS[p]}
+                      {ZONE_PERIOD_LABELS[p]}
                     </Button>
                   ))}
                   {!!fresh.size && (
@@ -350,11 +367,15 @@ export default function ZoneWorkspace({ boundary, name, invalid, neighborhoods, 
                   )}
                 </div>
                 <p className="text-muted-foreground text-sm" aria-live="polite">
-                  {count
-                    ? `${projectsCount(count)} · ${filtered.length} milestone${filtered.length === 1 ? "" : "s"}`
-                    : period !== "1y"
-                      ? "No housing milestones in this period. Try a longer time range."
-                      : "No housing milestones here in the last year. Try a larger zone."}
+                  {filtered.length
+                    ? [
+                        housing && projectsCount(housing),
+                        prep && `${prep} site prep permit${prep === 1 ? "" : "s"}`,
+                        `${filtered.length} milestone${filtered.length === 1 ? "" : "s"}`,
+                      ].filter(Boolean).join(" · ")
+                    : period !== "5y"
+                      ? "No permit activity in this period. Try a longer time range."
+                      : "No permit activity here in the last five years. Try a larger zone."}
                 </p>
               </div>
               <ZoneFeed key={onlyNew ? "new" : period} moves={filtered} fresh={fresh} setHighlight={setHighlight} />
@@ -390,6 +411,7 @@ function ZoneFeed({
           >
             <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
               <KindChip kind={m.kind} className="w-auto" />
+              {m.sitePrep && <Badge variant="outline">Site prep</Badge>}
               <time dateTime={m.date}>{formatDate(m.date)}</time>
               {m.dating !== "city" && (m.dating === "noticed" ? "Date first noticed" : "Approximate")}
               {fresh.has(moveKey(m)) && <Badge className="bg-stage-review/20 text-stage-stalled">New</Badge>}
@@ -397,9 +419,17 @@ function ZoneFeed({
             <Link href={projectHref(m.mainPermit)} prefetch={false} className="w-fit font-semibold hover:underline">
               {m.address ?? m.mainPermit}
             </Link>
+            {m.sitePrep && <p className="text-sm">{m.sitePrep.description ?? "Excavation or shoring"}</p>}
             <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-2 text-[13px]">
-              <span>{m.projectUnits > m.units ? `${m.units} of ${m.projectUnits} homes` : unitsNoun(m.units, m.housingType)}</span>
-              <StreetViewLink lat={m.lat} lng={m.lng} className="text-primary" />
+              <span>
+                {m.sitePrep
+                  ? `Now · ${STAGE_LABELS[m.sitePrep.stage]}`
+                  : m.projectUnits > m.units ? `${m.units} of ${m.projectUnits} homes` : unitsNoun(m.units, m.housingType)}
+              </span>
+              <div className="flex items-center gap-3">
+                {m.design && <DesignButton design={m.design} address={m.address ?? m.mainPermit} />}
+                <StreetViewLink lat={m.lat} lng={m.lng} className="text-primary" />
+              </div>
             </div>
           </li>
         ))}
