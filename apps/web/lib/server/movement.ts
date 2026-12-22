@@ -4,6 +4,7 @@ import type { HousingType } from "@sbt/data/domain/housing-type";
 import type { Where } from "@/lib/filters";
 import { DATE_OLD_DEATHS_BY_LAST_MILESTONE } from "@/lib/rules";
 import { formatAddress } from "@/lib/format";
+import type { Point } from "@/lib/zones";
 import { query } from "./db";
 import { demolitionSql, housingSql, placeConditions, stageSql } from "./scope";
 
@@ -15,6 +16,8 @@ export interface Movement {
   mainPermit: string;
   address: string | null;
   hoodName: string | null;
+  lat: number | null;
+  lng: number | null;
   housingType: HousingType | null;
   kind: MovementKind;
   date: string;
@@ -43,10 +46,16 @@ export interface Movement {
 export async function getMovement(
   where: Where,
   today: string,
-  opts: { days: number; minProjectUnits?: number; limit?: number; projectKey?: string },
+  opts: { days: number; minProjectUnits?: number; limit?: number; projectKey?: string; boundary?: Point[] },
 ): Promise<Movement[]> {
   const from = shiftDays(today, -opts.days);
   const place = placeConditions(where, "m");
+  if (opts.boundary) {
+    // Match place reports by locating the whole project at its main permit. Include the edge.
+    const ring = [...opts.boundary, opts.boundary[0]!].map(([lat, lng]) => [lng, lat]);
+    const polygon = JSON.stringify({ type: "Polygon", coordinates: [ring] });
+    place.push(sql`ST_Covers(ST_SetSRID(ST_GeomFromGeoJSON(${polygon}::text), 4326), m.geom)`);
+  }
   const stage = stageSql("p", today);
   const mainStage = stageSql("m", today);
   const oldDeathDate = DATE_OLD_DEATHS_BY_LAST_MILESTONE ? sql`greatest(hp.applied_date, hp.issued_date)` : sql`NULL::date`;
@@ -99,6 +108,7 @@ export async function getMovement(
        GROUP BY 1, 2, 3, 4
     )
     SELECT g.project_key AS "projectKey", pr.main_permit_num AS "mainPermit", m.address, h.name AS "hoodName",
+           m.latitude AS lat, m.longitude AS lng,
            pr.housing_type AS "housingType", g.kind, to_char(g.d, 'YYYY-MM-DD') AS date, g.dating, g.units, g.permits,
            pr.units_added AS "projectUnits", g.permit_nums AS "permitNums", g.units_removed AS "unitsRemoved",
            coalesce((SELECT sum(d.housing_units_removed) FROM permits d

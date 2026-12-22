@@ -218,6 +218,17 @@ The pages are built from these:
 - Every email has a link that stops updates for that place. A user can follow any number of
   places; each is separate.
 
+**P7. Zones**
+- Draw a boundary on the map and see the most recent housing milestones inside it. A
+  project's main permit location determines whether it belongs, including on the boundary.
+- Show the last 30 days, 6 months (default) or year, newest first. Each milestone links to
+  its project and Street View. Show one pin per project.
+- Name and save multiple zones in this browser. Each can be opened, edited or removed.
+  Share a link to the name, boundary and time range without sharing visit history.
+- On each return, mark milestones added since the previous visit, including late reports.
+  The New filter shows these across the last year. The first visit and a boundary change
+  establish a baseline. Switching time ranges preserves the markers.
+
 **P5. About the data**
 - One short page, linked from the footer and from every info tooltip. It covers:
   - the source and the last sync date,

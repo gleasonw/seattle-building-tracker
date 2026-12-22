@@ -138,6 +138,8 @@ test("each movement says what its permits add and remove, with the site's demoli
     mainPermit: "7000001-CN",
     address: "1 Main St",
     hoodName: null,
+    lat: null,
+    lng: null,
     housingType: "townhouse" as const,
     kind: "issued" as const,
     date: "2026-11-10",
