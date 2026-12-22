@@ -135,7 +135,9 @@ The pages are built from these:
   3. **Where it's happening**: neighborhoods ranked by homes completed this year. Each row
      opens that neighborhood's report.
   4. **Biggest projects this year**: the largest projects completed and issued, each with
-     its share of the year's total.
+     its completion or issue date, its share of the year's total, and a Street View link
+     when the location is known. If the permits counted for a project have different dates,
+     show their date range.
   5. **Recent movement**: movements citywide in the last 30 days for projects of 10 or more
      units, newest first, with a link to all of them.
   6. **The long view**: homes completed per year since 2010, with this year shown as

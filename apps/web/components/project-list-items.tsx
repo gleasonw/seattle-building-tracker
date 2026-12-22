@@ -1,9 +1,10 @@
 import Link from "next/link";
+import { StreetViewLink } from "@/components/street-view-link";
 import { Badge } from "@/components/ui/badge";
 import type { Movement, MovementKind } from "@/lib/server/movement";
 import type { ProjectRow } from "@/lib/server/projects";
 import { projectHref } from "@/lib/filters";
-import { formatDayMonth, formatNumber, unitsNoun } from "@/lib/format";
+import { formatDate, formatDayMonth, formatNumber, formatRange, unitsNoun } from "@/lib/format";
 import { canDerive, type Support } from "@/lib/reliability";
 import { InfoTip } from "@/components/info-tip";
 import { cn } from "@/lib/utils";
@@ -49,24 +50,41 @@ export function BiggestProjects({
   ];
   if (!items.length) return <p className="text-muted-foreground text-sm">Nothing completed or issued yet.</p>;
   return (
-    <ul className="flex flex-col">
+    <ul className="@container flex flex-col">
       {items.map(({ p, kind, total, what }) => {
         const share = canDerive(total) && total.totalUnits ? p.added / total.totalUnits : null;
+        const { firstMilestone, lastMilestone } = p;
         return (
-          <li key={`${kind}-${p.projectKey}`} className="border-border/60 border-t">
-            <Link href={projectHref(p.mainPermit)} className="group flex min-h-13 flex-wrap items-center gap-x-3 gap-y-1 py-2">
+          <li
+            key={`${kind}-${p.projectKey}`}
+            className="border-border/60 relative grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 border-t py-2 @md:grid-cols-[auto_1fr_auto]"
+          >
+            <div className="col-span-2 flex items-center gap-x-2 gap-y-0.5 @md:col-span-1 @md:flex-col">
               <KindChip kind={kind} className="w-20" />
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="text-[15px] font-medium break-words group-hover:underline">{p.address ?? p.mainPermit}</span>
-                <span className="text-muted-foreground text-[13px]">{p.hoodName ?? "Unlocated"}</span>
+              <span className="text-muted-foreground text-xs tabular-nums">
+                {firstMilestone && lastMilestone && firstMilestone !== lastMilestone
+                  ? formatRange(firstMilestone, lastMilestone)
+                  : formatDate(firstMilestone)}
               </span>
-              <span className="flex flex-col text-right">
-                <span className="text-[15px] font-semibold tabular-nums">{formatNumber(p.added)}</span>
-                <span className="text-muted-foreground text-xs">
-                  {share !== null ? `${share < 0.01 ? "<1" : Math.round(share * 100)}% of ${what}` : `of ${formatNumber(total.totalUnits ?? 0)} ${what}`}
-                </span>
+            </div>
+            <div className="min-w-0">
+              <Link
+                href={projectHref(p.mainPermit)}
+                className="text-[15px] font-medium break-words after:absolute after:inset-0 hover:underline"
+              >
+                {p.address ?? p.mainPermit}
+              </Link>
+              <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 text-[13px]">
+                <span>{p.hoodName ?? "Unlocated"}</span>
+                <StreetViewLink lat={p.lat} lng={p.lng} className="text-primary relative" />
+              </div>
+            </div>
+            <div className="flex flex-col text-right">
+              <span className="text-[15px] font-semibold tabular-nums">{formatNumber(p.added)}</span>
+              <span className="text-muted-foreground text-xs">
+                {share !== null ? `${share < 0.01 ? "<1" : Math.round(share * 100)}% of ${what}` : `of ${formatNumber(total.totalUnits ?? 0)} ${what}`}
               </span>
-            </Link>
+            </div>
           </li>
         );
       })}

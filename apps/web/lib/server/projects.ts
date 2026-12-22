@@ -19,6 +19,9 @@ export interface ProjectRow {
   added: number;
   removed: number;
   permits: number;
+  /** Date span of the permits counted in this row, independent of the main permit's current stage. */
+  firstMilestone: string | null;
+  lastMilestone: string | null;
   housingType: HousingType | null;
   stage: Stage;
   stageSince: string | null;
@@ -98,10 +101,13 @@ export async function listProjects(
       WITH src AS (${src}),
       bp AS (
         SELECT project_key, sum(units)::int AS units, sum(added)::int AS added, sum(removed)::int AS removed,
-               count(*)::int AS permits, min(permit_num) AS any_permit
+               count(*)::int AS permits, min(permit_num) AS any_permit, min(d) AS first_date, max(d) AS last_date
           FROM src GROUP BY project_key
       )
-      SELECT bp.project_key AS "projectKey", bp.units, bp.added, bp.removed, bp.permits, ${projectInfoColumns(today)}
+      SELECT bp.project_key AS "projectKey", bp.units, bp.added, bp.removed, bp.permits,
+             to_char(bp.first_date, 'YYYY-MM-DD') AS "firstMilestone",
+             to_char(bp.last_date, 'YYYY-MM-DD') AS "lastMilestone",
+             ${projectInfoColumns(today)}
         FROM bp ${projectInfoJoins(today)}
        ORDER BY ${ORDER[opts.sort ?? "units"]}, bp.project_key
        ${limit ? sql`LIMIT ${limit} OFFSET ${offset}` : sql``}
@@ -143,7 +149,7 @@ export interface ProjectPermit {
   link: string | null;
 }
 
-export interface ProjectDetail extends Omit<ProjectRow, "units" | "added" | "removed" | "permits"> {
+export interface ProjectDetail extends Omit<ProjectRow, "units" | "added" | "removed" | "permits" | "firstMilestone" | "lastMilestone"> {
   description: string | null;
   link: string | null;
   housingTypeSource: "city" | "inferred" | null;
